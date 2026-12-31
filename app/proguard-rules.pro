@@ -1,0 +1,1 @@
+-keep class sa.drivescan.app.** { *; }
