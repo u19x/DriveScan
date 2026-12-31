@@ -14,7 +14,8 @@ class GlassCardDrawable(
     private val cornerRadiusPx: Float,
     private val density: Float,
     private val accentColor: Int = Color.parseColor("#38BDF8"),
-    private val highlighted: Boolean = false
+    private val highlighted: Boolean = false,
+    private val lightTheme: Boolean = false
 ) : Drawable() {
 
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -35,8 +36,18 @@ class GlassCardDrawable(
         val inset = 1.2f * density
         rect.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset)
 
-        val topColor = if (highlighted) Color.argb(235, 22, 36, 56) else Color.argb(230, 19, 28, 43)
-        val botColor = if (highlighted) Color.argb(245, 13, 22, 36) else Color.argb(240, 12, 18, 29)
+        val topColor = when {
+            lightTheme && highlighted -> Color.argb(245, 236, 246, 255)
+            lightTheme -> Color.argb(242, 255, 255, 255)
+            highlighted -> Color.argb(235, 22, 36, 56)
+            else -> Color.argb(230, 19, 28, 43)
+        }
+        val botColor = when {
+            lightTheme && highlighted -> Color.argb(248, 224, 240, 254)
+            lightTheme -> Color.argb(245, 241, 245, 249)
+            highlighted -> Color.argb(245, 13, 22, 36)
+            else -> Color.argb(240, 12, 18, 29)
+        }
 
         bodyPaint.shader = LinearGradient(
             rect.left, rect.top, rect.left, rect.bottom,

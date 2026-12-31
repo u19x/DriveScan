@@ -6,6 +6,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanResult
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -42,6 +44,7 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_BT_PERMS = 301
         private const val REQ_EXPORT_HTML = 302
         private const val REQ_ENABLE_BT = 303
+        private const val REQ_EXPORT_PDF = 304
     }
 
     private val elm = Elm327Manager()
@@ -57,8 +60,9 @@ class MainActivity : AppCompatActivity() {
     private var minVolt: Double? = null
     private var maxVolt: Double? = null
 
-    // Bluetooth discovery state inside Connect Dialog
+    // Bluetooth & BLE discovery state inside Connect Dialog
     private var discoveryReceiver: BroadcastReceiver? = null
+    private var bleScanCallback: ScanCallback? = null
     private val discoveredDevices = LinkedHashMap<String, BluetoothDevice>()
     private var nearbyListContainer: LinearLayout? = null
     private var connectDialogRef: AlertDialog? = null
@@ -139,6 +143,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isAr(): Boolean = resources.configuration.locales[0].language == "ar"
+
+    private fun isLight(): Boolean = DriveScanPrefs.isLightTheme(this)
+    private fun bgColor(): Int = if (isLight()) Color.parseColor("#E8EFF6") else Color.parseColor("#0B1018")
+    private fun primaryInk(): Int = if (isLight()) Color.parseColor("#0F172A") else Color.WHITE
+    private fun mutedInk(): Int = if (isLight()) Color.parseColor("#475569") else Color.parseColor("#94A3B8")
+    private fun tabIdleFill(): Int = if (isLight()) Color.parseColor("#DBE6F2") else Color.parseColor("#182334")
+    private fun glassCard(radiusDp: Int, accent: Int = Color.parseColor("#38BDF8"), hi: Boolean = false) =
+        GlassCardDrawable(dp(radiusDp).toFloat(), resources.displayMetrics.density, accent, hi, isLight())
 
     private fun isLandscape(): Boolean =
         resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -268,10 +280,9 @@ class MainActivity : AppCompatActivity() {
 
     // ==================== MAIN LAYOUT ====================
     private fun buildRootLayout(): View {
-        val density = resources.displayMetrics.density
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0B1018"))
+            setBackgroundColor(bgColor())
             setPadding(dp(14), dp(10), dp(14), dp(10))
         }
 
@@ -279,7 +290,7 @@ class MainActivity : AppCompatActivity() {
         val topBar = LinearLayout(this).apply {
             orientation = if (isLandscape()) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GlassCardDrawable(dp(14).toFloat(), density)
+            background = glassCard(14)
             setPadding(dp(12), dp(8), dp(12), dp(8))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -351,15 +362,41 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val aboutBtn = Button(this).apply {
-            text = "ⓘ"
-            setTextColor(Color.parseColor("#94A3B8"))
+        val themeBtn = Button(this).apply {
+            text = if (isLight()) "☾" else "☀"
+            setTextColor(if (isLight()) Color.parseColor("#0F172A") else Color.parseColor("#FBBF24"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             minWidth = 0
             minimumWidth = 0
             minHeight = 0
             minimumHeight = 0
-            background = pillDrawable(Color.parseColor("#182334"), Color.parseColor("#334155"))
+            background = pillDrawable(tabIdleFill(), Color.parseColor("#334155"))
+            setPadding(dp(9), dp(4), dp(9), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(6) }
+            setOnClickListener {
+                DriveScanPrefs.setLightTheme(this@MainActivity, !isLight())
+                setContentView(buildRootLayout())
+                selectTab(activeTab)
+                refreshConnectionUi()
+                updateTelemetryUi(lastTelemetry)
+                refreshDtcUi()
+                refreshReadinessUi()
+                refreshReportsUi()
+            }
+        }
+
+        val aboutBtn = Button(this).apply {
+            text = "ⓘ"
+            setTextColor(mutedInk())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = 0
+            background = pillDrawable(tabIdleFill(), Color.parseColor("#334155"))
             setPadding(dp(9), dp(4), dp(9), dp(4))
             setOnClickListener { showWelcomeDialog(firstLaunch = false) }
         }
@@ -368,11 +405,13 @@ class MainActivity : AppCompatActivity() {
             brandRow.addView(brandCol)
             brandRow.addView(statusPill)
             brandRow.addView(connectBtn)
+            brandRow.addView(themeBtn)
             brandRow.addView(aboutBtn)
             topBar.addView(brandRow)
         } else {
-            // Portrait: Row 1 = Brand + About, Row 2 = Status + Connect button (never wraps vertically!)
+            // Portrait: Row 1 = Brand + Theme + About, Row 2 = Status + Connect button
             brandRow.addView(brandCol)
+            brandRow.addView(themeBtn)
             brandRow.addView(aboutBtn)
             topBar.addView(brandRow)
 
@@ -502,7 +541,7 @@ class MainActivity : AppCompatActivity() {
         val gaugesCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            background = GlassCardDrawable(dp(16).toFloat(), density, Color.parseColor("#38BDF8"))
+            background = glassCard(16, Color.parseColor("#38BDF8"))
             setPadding(dp(8), dp(8), dp(8), dp(8))
             layoutParams = if (isLandscape()) {
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.15f).apply {
@@ -516,12 +555,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         rpmGauge = ArcGaugeView(
-            this, getString(R.string.gauge_rpm), "RPM", 8000f, Color.parseColor("#38BDF8")
+            this, getString(R.string.gauge_rpm), "RPM", 8000f, Color.parseColor("#38BDF8"), isLight()
         ).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
         }
         speedGauge = ArcGaugeView(
-            this, getString(R.string.gauge_speed), "km/h", 220f, Color.parseColor("#34D399")
+            this, getString(R.string.gauge_speed), "km/h", 220f, Color.parseColor("#34D399"), isLight()
         ).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
         }
@@ -592,7 +631,7 @@ class MainActivity : AppCompatActivity() {
         val footer = LinearLayout(this).apply {
             orientation = if (isLandscape()) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GlassCardDrawable(dp(14).toFloat(), density)
+            background = glassCard(14)
             setPadding(dp(12), dp(8), dp(if (isLandscape()) 84 else 12), dp(8))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -685,18 +724,18 @@ class MainActivity : AppCompatActivity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GlassCardDrawable(dp(14).toFloat(), density, Color.parseColor(accentHex))
+            background = glassCard(14, Color.parseColor(accentHex))
             setPadding(dp(14), dp(8), dp(14), dp(8))
             minimumHeight = dp(74)
         }
         val titleTv = TextView(this).apply {
             text = title
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(mutedInk())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         }
         val valueTv = TextView(this).apply {
             text = getString(R.string.not_available)
-            setTextColor(Color.WHITE)
+            setTextColor(primaryInk())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -908,8 +947,8 @@ class MainActivity : AppCompatActivity() {
 
         tabButtons.forEachIndexed { i, btn ->
             val sel = i == idx
-            btn.setTextColor(if (sel) Color.parseColor("#0B1018") else Color.parseColor("#CBD5E1"))
-            btn.background = pillDrawable(if (sel) Color.parseColor("#38BDF8") else Color.parseColor("#182334"))
+            btn.setTextColor(if (sel) Color.parseColor("#0B1018") else primaryInk())
+            btn.background = pillDrawable(if (sel) Color.parseColor("#38BDF8") else tabIdleFill())
         }
 
         if (idx == 2 && elm.isConnected()) {
@@ -935,7 +974,7 @@ class MainActivity : AppCompatActivity() {
             if (!bt.isEnabled) return
             try {
                 val dev = bt.getRemoteDevice(last.address)
-                connectToBtDevice(dev)
+                if (last.type == "BLE") connectToBleDevice(dev) else connectToBtDevice(dev)
             } catch (_: Exception) {
             }
         }
@@ -1035,14 +1074,24 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
             setOnClickListener { startNearbyBtDiscovery() }
         }
+        val scanBleBtn = Button(this).apply {
+            text = getString(R.string.btn_scan_ble)
+            setTextColor(Color.parseColor("#0B1018"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            background = pillDrawable(Color.parseColor("#34D399"))
+            minHeight = 0; minimumHeight = 0
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) }
+            setOnClickListener { startNearbyBleScan() }
+        }
         val wifiBtn = Button(this).apply {
             text = getString(R.string.btn_wifi_connect)
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             background = pillDrawable(Color.parseColor("#1E293B"), Color.parseColor("#34D399"))
             minHeight = 0; minimumHeight = 0
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(5) }
             setOnClickListener {
                 connectDialogRef?.dismiss()
                 showWifiConnectDialog()
@@ -1051,15 +1100,16 @@ class MainActivity : AppCompatActivity() {
         val btSettingsBtn = Button(this).apply {
             text = getString(R.string.btn_bt_settings)
             setTextColor(Color.parseColor("#CBD5E1"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             background = pillDrawable(Color.parseColor("#182334"), Color.parseColor("#334155"))
             minHeight = 0; minimumHeight = 0
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setPadding(dp(8), dp(7), dp(8), dp(7))
             setOnClickListener {
                 try { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) } catch (_: Exception) {}
             }
         }
         btnRow.addView(scanBtn)
+        btnRow.addView(scanBleBtn)
         btnRow.addView(wifiBtn)
         btnRow.addView(btSettingsBtn)
         root.addView(btnRow)
@@ -1092,16 +1142,28 @@ class MainActivity : AppCompatActivity() {
         val shownAddrs = mutableSetOf<String>()
         for (sa in saved) {
             shownAddrs.add(sa.address)
-            val iconTag = if (sa.type == "WIFI") "📶 [Wi-Fi OBD]" else "★ [OBD]"
+            val iconTag = when (sa.type) {
+                "WIFI" -> "📶 [Wi-Fi OBD]"
+                "BLE" -> "⚡ [BLE 4/5 OBD]"
+                else -> "★ [OBD]"
+            }
             listCol.addView(buildDeviceRow("$iconTag  ${sa.name}", sa.address, highlighted = true) {
                 connectDialogRef?.dismiss()
-                if (sa.type == "WIFI") {
-                    val p = sa.address.split(":")
-                    connectToWifi(p[0], p.getOrNull(1)?.toIntOrNull() ?: 35000)
-                } else {
-                    @Suppress("DEPRECATION")
-                    val dev = BluetoothAdapter.getDefaultAdapter()?.getRemoteDevice(sa.address)
-                    if (dev != null) connectToBtDevice(dev)
+                when (sa.type) {
+                    "WIFI" -> {
+                        val p = sa.address.split(":")
+                        connectToWifi(p[0], p.getOrNull(1)?.toIntOrNull() ?: 35000)
+                    }
+                    "BLE" -> {
+                        @Suppress("DEPRECATION")
+                        val dev = BluetoothAdapter.getDefaultAdapter()?.getRemoteDevice(sa.address)
+                        if (dev != null) connectToBleDevice(dev)
+                    }
+                    else -> {
+                        @Suppress("DEPRECATION")
+                        val dev = BluetoothAdapter.getDefaultAdapter()?.getRemoteDevice(sa.address)
+                        if (dev != null) connectToBtDevice(dev)
+                    }
                 }
             })
         }
@@ -1147,8 +1209,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun isLikelyObdName(upper: String): Boolean {
         return upper.contains("OBD") || upper.contains("ELM") || upper.contains("V-LINK") ||
-            upper.contains("VGATE") || upper.contains("VEEPEAK") || upper.contains("KONNWEI") ||
-            upper.contains("CARISTA") || upper.contains("SCAN")
+            upper.contains("VLINKER") || upper.contains("VGATE") || upper.contains("VEEPEAK") ||
+            upper.contains("KONNWEI") || upper.contains("CARISTA") || upper.contains("TOPDON") ||
+            upper.contains("TOPSCAN") || upper.contains("OBDLINK") || upper.contains("SCAN")
     }
 
     private fun buildDeviceRow(title: String, sub: String, highlighted: Boolean, onClick: () -> Unit): View {
@@ -1218,11 +1281,56 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("MissingPermission")
+    private fun startNearbyBleScan() {
+        @Suppress("DEPRECATION")
+        val bt = BluetoothAdapter.getDefaultAdapter() ?: return
+        val scanner = bt.bluetoothLeScanner ?: run {
+            Toast.makeText(this, getString(R.string.not_available), Toast.LENGTH_SHORT).show()
+            return
+        }
+        unregisterDiscoveryReceiver()
+        discoveredDevices.clear()
+        nearbyListContainer?.removeAllViews()
+
+        val cb = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                val dev = result.device ?: return
+                val name = dev.name ?: result.scanRecord?.deviceName ?: return
+                if (!discoveredDevices.containsKey("BLE:${dev.address}")) {
+                    discoveredDevices["BLE:${dev.address}"] = dev
+                    val isObd = isLikelyObdName(name.uppercase())
+                    val tag = if (isObd) "⚡ [BLE OBD] " else "⚡ [BLE] "
+                    runOnUiThread {
+                        nearbyListContainer?.addView(buildDeviceRow("$tag$name", dev.address, highlighted = isObd) {
+                            unregisterDiscoveryReceiver()
+                            connectDialogRef?.dismiss()
+                            connectToBleDevice(dev)
+                        })
+                    }
+                }
+            }
+        }
+        bleScanCallback = cb
+        try {
+            scanner.startScan(cb)
+            Toast.makeText(this, getString(R.string.btn_scan_ble) + "...", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     private fun unregisterDiscoveryReceiver() {
         discoveryReceiver?.let {
             try { unregisterReceiver(it) } catch (_: Exception) {}
         }
         discoveryReceiver = null
+        bleScanCallback?.let { cb ->
+            try {
+                @Suppress("DEPRECATION")
+                BluetoothAdapter.getDefaultAdapter()?.bluetoothLeScanner?.stopScan(cb)
+            } catch (_: Exception) {}
+        }
+        bleScanCallback = null
         try {
             @Suppress("DEPRECATION")
             BluetoothAdapter.getDefaultAdapter()?.cancelDiscovery()
@@ -1286,6 +1394,31 @@ class MainActivity : AppCompatActivity() {
                     DriveScanPrefs.saveAdapter(
                         this,
                         SavedAdapter(device.name ?: "ELM327", device.address, "BT")
+                    )
+                    onAdapterConnected(res.getOrNull()!!)
+                } else {
+                    refreshConnectionUi()
+                    Toast.makeText(this, res.exceptionOrNull()?.message ?: getString(R.string.status_disconnected), Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun connectToBleDevice(device: BluetoothDevice) {
+        statusPill.text = getString(R.string.status_connecting)
+        statusPill.setTextColor(Color.parseColor("#FBBF24"))
+        connectBtn.isEnabled = false
+        minVolt = null; maxVolt = null
+
+        Thread {
+            val res = elm.connectBle(this, device)
+            runOnUiThread {
+                connectBtn.isEnabled = true
+                if (res.isSuccess) {
+                    DriveScanPrefs.saveAdapter(
+                        this,
+                        SavedAdapter(device.name ?: "BLE OBD", device.address, "BLE")
                     )
                     onAdapterConnected(res.getOrNull()!!)
                 } else {
@@ -1660,14 +1793,38 @@ class MainActivity : AppCompatActivity() {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             })
 
+            val exportPdfBtn = Button(this).apply {
+                text = getString(R.string.btn_export_pdf)
+                setTextColor(Color.parseColor("#0B1018"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                background = pillDrawable(Color.parseColor("#34D399"))
+                minHeight = 0; minimumHeight = 0
+                setPadding(dp(11), dp(6), dp(11), dp(6))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+                setOnClickListener {
+                    pendingExportReport = r
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/pdf"
+                        putExtra(Intent.EXTRA_TITLE, "DriveScan-Report-${r.id}.pdf")
+                    }
+                    try {
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, REQ_EXPORT_PDF)
+                    } catch (_: Exception) {
+                        Toast.makeText(this@MainActivity, getString(R.string.not_available), Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
             val exportBtn = Button(this).apply {
                 text = getString(R.string.btn_export_html)
                 setTextColor(Color.parseColor("#0B1018"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 background = pillDrawable(Color.parseColor("#38BDF8"))
                 minHeight = 0; minimumHeight = 0
-                setPadding(dp(12), dp(6), dp(12), dp(6))
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
+                setPadding(dp(11), dp(6), dp(11), dp(6))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
                 setOnClickListener {
                     pendingExportReport = r
                     val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -1698,6 +1855,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             card.addView(infoCol)
+            card.addView(exportPdfBtn)
             card.addView(exportBtn)
             card.addView(delBtn)
             reportsListContainer.addView(card)
@@ -1715,6 +1873,16 @@ class MainActivity : AppCompatActivity() {
             try {
                 contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(ReportManager.buildHtmlReport(report).toByteArray(Charsets.UTF_8))
+                }
+                Toast.makeText(this, getString(R.string.report_saved), Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+            }
+        } else if (requestCode == REQ_EXPORT_PDF && resultCode == Activity.RESULT_OK) {
+            val uri = data?.data ?: return
+            val report = pendingExportReport ?: return
+            try {
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    ReportManager.writePdfReport(report, out)
                 }
                 Toast.makeText(this, getString(R.string.report_saved), Toast.LENGTH_SHORT).show()
             } catch (_: Exception) {

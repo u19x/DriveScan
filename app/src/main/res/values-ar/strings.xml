@@ -33,7 +33,9 @@
     <string name="dtc_cleared">تم مسح الاكواد بنجاح</string>
     <string name="report_saved">تم حفظ التقرير بنجاح</string>
     <string name="no_reports">لا توجد تقارير محفوظة بعد. اضغط حفظ التقرير بعد الفحص.</string>
-    <string name="btn_export_html">تصدير HTML</string>
+    <string name="btn_export_html">HTML</string>
+    <string name="btn_export_pdf">PDF</string>
+    <string name="btn_scan_ble">بحث BLE 4/5</string>
     <string name="btn_delete">حذف</string>
     <string name="connect_first">اتصل بقطعة الفاحص اولا</string>
     <string name="adapter_info_title">الملف التعريفي للمركبة والقطعة</string>

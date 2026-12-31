@@ -39,9 +39,23 @@ X (Twitter): **[@u199g](https://x.com/u199g)** • GitHub: **[@u19x](https://git
 
 ---
 
+## القطع والأجهزة المدعومة | Supported OBD-II Adapters
+
+يدعم **DriveScan v1.2.0** جميع قطع الفحص القياسية بدءاً من **القطع الاقتصادية الرخيصة** وحتى **القطع الاستهلاكية والمتقدمة**:
+
+| الفئة | نوع الاتصال | أبرز القطع المدعومة |
+| :--- | :--- | :--- |
+| **القطع الاقتصادية الرخيصة (الأكثر انتشاراً)** | Bluetooth Classic (SPP) | `ELM327 v2.1` و `ELM327 v1.5` (مع تصفية ذكية لبايتات الحشو `0x55/0xAA`) |
+| **القطع الاستهلاكية والمتقدمة** | **Bluetooth BLE 4.0 / 5.0** | `Vgate iCar Pro BLE`، `Vgate vLinker`، `Veepeak OBDCheck BLE`، `OBDLink CX`، `Carista`، `KONNWEI BLE`، وقطع `TOPDON` المتوافقة مع ELM/OBD |
+| **قطع الواي فاي** | **Wi-Fi OBD2 (TCP)** | جميع قطع `ELM327 Wi-Fi` (`192.168.0.10:35000` أو أي عنوان مخصص) |
+
+*(ملاحظة تقنية: يعمل مع جميع القطع المتوافقة مع معيار `OBD-II / ELM327 AT`، أما القطع المشفّرة المغلقة الخاصة ببعض الشركات فلا تتيح اتصال التطبيقات الخارجية).*
+
+---
+
 ## المميزات الرئيسية (العربية)
 
-* **افحص مركبتك بنفسك بواجهة سهلة ومريحة:** يتضمن الخيارات الأساسية المعتادة مع تحسينات عملية مصممة للمبتدئ والمحترف، بواجهة **3D Liquid Glass** متجاوبة تلقائياً بين شاشات السيارات الأفقية والهواتف الطولية.
+* **افحص مركبتك بنفسك بواجهة سهلة ومريحة:** يتضمن الخيارات الأساسية المعتادة مع تحسينات عملية مصممة للمبتدئ والمحترف، بواجهة **3D Liquid Glass** مع **زر تبديل فوري بين الوضع الليلي والنهاري (`☀ / ☾`)** وتجاوب تلقائي بين شاشات السيارات الأفقية والهواتف الطولية.
 * **مؤشر صحة المركبة الذكي (`0–100%`):** تقييم فوري واضح يجمع حالة الحرارة والبطارية والدينمو وتصحيح الوقود والأعطال في نتيجة واحدة مفهومة.
 * **فحص ما قبل شراء سيارة مستعملة (كشف مسح الأعطال):** يقرأ **المسافة منذ آخر مسح للأعطال (`PID 0131`)** وحساسات الفحص الدوري (`I/M Readiness`) والأكواد الدائمة (`Mode 0A`) لينبّه المشتري إذا تم تصفير الكمبيوتر مؤخراً قبل البيع.
 * **فحص البطارية والدينمو السريع (`ATRV`):** يعرض الجهد الحقيقي (الأدنى / الحالي / الأعلى) مع حكم فوري على سلامة البطارية وكفاءة شحن الدينمو.
@@ -49,7 +63,7 @@ X (Twitter): **[@u199g](https://x.com/u199g)** • GitHub: **[@u19x](https://git
 * **قراءة ومسح الأعطال (`DTC`) بشرح عربي وإنجليزي مدمج:** متوافق مع قطع **`ELM327 v1.5` و `v2.1`** مع تصفية ذكية لبايتات حشو CAN (`0x55/0xAA`).
 * **التعرّف التلقائي على المركبة وحفظ ملفها التعريفي:** يقرأ `VIN` تلقائياً ويجلب المواصفات مجاناً عبر NHTSA (مع فك شفرة WMI أوفلاين + خيار الإدخال اليدوي للسيارات القديمة ونسخ الملف التعريفي).
 * **البحث والاقتران والاتصال التلقائي من داخل التطبيق:** يدعم **Bluetooth Classic** و **Wi-Fi OBD2** (`192.168.0.10:35000`) وحفظ الأجهزة والاتصال التلقائي عند الفتح.
-* **حفظ السجلات وتصدير تقارير HTML:** تقرير أنيق قابل للفتح في أي متصفح أو الطباعة كـ PDF ومشاركته مع الميكانيكي.
+* **حفظ السجلات وتصدير تقارير PDF و HTML مباشرة:** تصدير ملف **PDF** جاهز للطباعة أو المشاركة مع الميكانيكي، أو ملف **HTML** أنيق بضغطة واحدة.
 * **مجاني ونظيف 100%:** بدون إعلانات، بدون اشتراكات، وبدون خدمات جوجل (**يعمل على هواتف هواوي وشاشات السيارات كافة**).
 
 ---
@@ -63,8 +77,8 @@ X (Twitter): **[@u199g](https://x.com/u199g)** • GitHub: **[@u19x](https://git
 * **Early Driving Safety Alerts:** Immediate visual warning if coolant temperature exceeds `103°C` or running voltage drops below `12.5V`.
 * **Built-In Offline DTC Dictionary (Arabic & English):** Scans `Mode 03 / 07 / 0A` and clears DTCs (`Mode 04`) with safety confirmation, plus smart CAN padding filtering (`0x55 / 0xAA`) for `ELM327 v2.1` adapters.
 * **Auto Vehicle Recognition (`VIN`):** Reads `Mode 09 PID 02`, decodes via free NHTSA vPIC API + offline WMI fallback, caches the vehicle profile locally, and supports manual VIN entry for older pre-2005 cars.
-* **In-App Discovery, Pairing & Auto-Reconnect:** Supports **Bluetooth Classic SPP** and **Wi-Fi OBD2** (`192.168.0.10:35000`) with saved adapter auto-reconnect.
-* **Scan History & Styled HTML Report Export:** Save scan history locally and export clean diagnostic reports via Android SAF.
+* **In-App Discovery, Pairing & Auto-Reconnect:** Supports **Bluetooth Classic SPP**, **Bluetooth Low Energy (BLE 4.0 / 5.0)** (`Vgate`, `Veepeak`, `OBDLink`, `vLinker`, `Carista`, `KONNWEI`, `TOPDON` ELM-compatible), and **Wi-Fi OBD2** (`192.168.0.10:35000`) with saved adapter auto-reconnect.
+* **Day / Night Mode (`☀ / ☾`) & Direct PDF + HTML Report Export:** One-tap Day/Night theme switching and native A4 **PDF** + styled **HTML** diagnostic report export via Android SAF.
 
 ---
 
@@ -72,12 +86,12 @@ X (Twitter): **[@u199g](https://x.com/u199g)** • GitHub: **[@u19x](https://git
 
 1. حمّل أحدث نسخة موقّعة من صفحة الإصدارات الرسمية:  
    👉 **[Download Latest Signed APK (Releases)](https://github.com/u19x/DriveScan/releases/latest)**
-2. ثبّت `DriveScan-v1.1.3-signed.apk` على شاشة السيارة أو هاتفك (أندرويد / هواوي).
-3. وصّل قطعة `ELM327` في منفذ OBD-II، افتح **DriveScan**، واضغط **«اتصال واقتران»**.
+2. ثبّت `DriveScan-v1.2.0-signed.apk` على شاشة السيارة أو هاتفك (أندرويد / هواوي).
+3. وصّل قطعة `ELM327` (أو أي قطعة BLE / Wi-Fi مدعومة) في منفذ OBD-II، افتح **DriveScan**، واضغط **«اتصال واقتران»**.
 
-### التحقق من سلامة الملف | Checksum Verification (`v1.1.3`)
-* **File:** `DriveScan-v1.1.3-signed.apk`
-* **APK SHA-256:** `74afe32f7e998002b54ad971ce757679a1ae491327446a9d7b34ea44a1a2f9ae`
+### التحقق من سلامة الملف | Checksum Verification (`v1.2.0`)
+* **File:** `DriveScan-v1.2.0-signed.apk`
+* **APK SHA-256:** `79dabda19f5f9a75ced87b76dda188abe48a265dde9034dda3ba51edd715c02c`
 * **Signing Certificate SHA-256:** `a119481b731cb246411c12a979b7bbedf98b03c29e22745c7eb3e171b1cd60ba`
 
 ---

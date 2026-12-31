@@ -33,7 +33,9 @@
     <string name="dtc_cleared">Fault codes cleared</string>
     <string name="report_saved">Report saved successfully</string>
     <string name="no_reports">No saved reports yet. Tap Save Report after scanning.</string>
-    <string name="btn_export_html">Export HTML</string>
+    <string name="btn_export_html">HTML</string>
+    <string name="btn_export_pdf">PDF</string>
+    <string name="btn_scan_ble">Scan BLE 4/5</string>
     <string name="btn_delete">Delete</string>
     <string name="connect_first">Connect to OBD-II adapter first</string>
     <string name="adapter_info_title">Vehicle Profile &amp; Adapter Info</string>

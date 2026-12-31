@@ -3,12 +3,21 @@ package sa.drivescan.app
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothSocket
+import android.content.Context
+import android.os.Build
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 data class LiveTelemetry(
@@ -47,10 +56,22 @@ class Elm327Manager {
 
     companion object {
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+        private val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805F9B34FB")
+        private val KNOWN_BLE_SERVICES = setOf(
+            "0000fff0-0000-1000-8000-00805f9b34fb", // Vgate iCar Pro, Veepeak, Carista, generic ELM BLE
+            "0000ffe0-0000-1000-8000-00805f9b34fb", // HM-10 / KONNWEI / generic BLE serial
+            "000018f0-0000-1000-8000-00805f9b34fb", // Vgate vLinker / OBDLink CX
+            "e7810a71-73ae-499d-8c15-faa9aef0c3f2"  // TOPDON / ELM BLE serial
+        )
     }
 
     private var socket: BluetoothSocket? = null
     private var wifiSocket: Socket? = null
+    private var bleGatt: BluetoothGatt? = null
+    private var bleWriteChar: BluetoothGattCharacteristic? = null
+    private val bleRxLock = Object()
+    private val bleRxBuffer = StringBuilder()
+
     private var input: InputStream? = null
     private var output: OutputStream? = null
 
@@ -154,6 +175,119 @@ class Elm327Manager {
         }
     }
 
+    @SuppressLint("MissingPermission")
+    fun connectBle(context: Context, device: BluetoothDevice): Result<AdapterProbeInfo> {
+        disconnect()
+        val readyLatch = CountDownLatch(1)
+        var gattReady = false
+        var failReason = "BLE GATT connection failed"
+
+        val callback = object : BluetoothGattCallback() {
+            override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+                if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    gatt.discoverServices()
+                } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    connected.set(false)
+                    readyLatch.countDown()
+                }
+            }
+
+            override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    failReason = "BLE service discovery failed ($status)"
+                    readyLatch.countDown()
+                    return
+                }
+                var writeCh: BluetoothGattCharacteristic? = null
+                var notifyCh: BluetoothGattCharacteristic? = null
+
+                val services = gatt.services.sortedByDescending {
+                    if (KNOWN_BLE_SERVICES.contains(it.uuid.toString().lowercase())) 1 else 0
+                }
+                for (svc in services) {
+                    var w: BluetoothGattCharacteristic? = null
+                    var n: BluetoothGattCharacteristic? = null
+                    for (ch in svc.characteristics) {
+                        val props = ch.properties
+                        val canWrite = (props and BluetoothGattCharacteristic.PROPERTY_WRITE) != 0 ||
+                            (props and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
+                        val canNotify = (props and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0 ||
+                            (props and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
+                        if (canWrite && w == null) w = ch
+                        if (canNotify && n == null) n = ch
+                    }
+                    if (w != null && n != null) {
+                        writeCh = w
+                        notifyCh = n
+                        break
+                    }
+                }
+
+                if (writeCh == null || notifyCh == null) {
+                    failReason = "No compatible ELM327 BLE GATT channel found"
+                    readyLatch.countDown()
+                    return
+                }
+
+                bleWriteChar = writeCh
+                gatt.setCharacteristicNotification(notifyCh, true)
+                val cccd = notifyCh.getDescriptor(CCCD_UUID)
+                if (cccd != null) {
+                    @Suppress("DEPRECATION")
+                    cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                    @Suppress("DEPRECATION")
+                    gatt.writeDescriptor(cccd)
+                }
+                gattReady = true
+                readyLatch.countDown()
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+                @Suppress("DEPRECATION")
+                val bytes = characteristic.value ?: return
+                appendBleRx(bytes)
+            }
+
+            override fun onCharacteristicChanged(
+                gatt: BluetoothGatt,
+                characteristic: BluetoothGattCharacteristic,
+                value: ByteArray
+            ) {
+                appendBleRx(value)
+            }
+        }
+
+        return try {
+            val gatt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+            } else {
+                device.connectGatt(context, false, callback)
+            }
+            bleGatt = gatt
+            readyLatch.await(8, TimeUnit.SECONDS)
+            if (!gattReady || bleWriteChar == null) {
+                disconnect()
+                return Result.failure(IllegalStateException(failReason))
+            }
+            Thread.sleep(350) // allow CCCD notification write to settle
+            connected.set(true)
+            initElmSession("${device.name ?: "BLE OBD"} (BLE)")
+        } catch (e: Exception) {
+            disconnect()
+            Result.failure(e)
+        }
+    }
+
+    private fun appendBleRx(bytes: ByteArray) {
+        val text = String(bytes, Charsets.US_ASCII)
+        synchronized(bleRxLock) {
+            bleRxBuffer.append(text)
+            bleRxLock.notifyAll()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     fun disconnect() {
         polling.set(false)
         connected.set(false)
@@ -162,10 +296,13 @@ class Elm327Manager {
             try { output?.close() } catch (_: Exception) {}
             try { socket?.close() } catch (_: Exception) {}
             try { wifiSocket?.close() } catch (_: Exception) {}
+            try { bleGatt?.disconnect(); bleGatt?.close() } catch (_: Exception) {}
             input = null
             output = null
             socket = null
             wifiSocket = null
+            bleGatt = null
+            bleWriteChar = null
         }
     }
 
@@ -305,8 +442,39 @@ class Elm327Manager {
         )
     }
 
+    @SuppressLint("MissingPermission")
     private fun sendRaw(command: String, timeoutMs: Long): String {
         synchronized(ioLock) {
+            val gatt = bleGatt
+            val wChar = bleWriteChar
+            if (gatt != null && wChar != null) {
+                synchronized(bleRxLock) { bleRxBuffer.setLength(0) }
+                val data = "$command\r".toByteArray(Charsets.US_ASCII)
+                @Suppress("DEPRECATION")
+                wChar.value = data
+                wChar.writeType = if ((wChar.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) {
+                    BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                } else {
+                    BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                }
+                @Suppress("DEPRECATION")
+                gatt.writeCharacteristic(wChar)
+
+                val deadline = System.currentTimeMillis() + timeoutMs
+                synchronized(bleRxLock) {
+                    while (System.currentTimeMillis() < deadline) {
+                        if (bleRxBuffer.contains(">")) break
+                        val rem = deadline - System.currentTimeMillis()
+                        if (rem <= 0) break
+                        try { bleRxLock.wait(rem.coerceAtMost(80L)) } catch (_: InterruptedException) { break }
+                    }
+                    return bleRxBuffer.toString()
+                        .replace(">", "")
+                        .replace("\r", "\n")
+                        .trim()
+                }
+            }
+
             val out = output ?: throw IllegalStateException("Not connected")
             val inp = input ?: throw IllegalStateException("Not connected")
 

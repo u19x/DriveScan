@@ -16,7 +16,8 @@ class ArcGaugeView(
     private val titleText: String,
     private val unitText: String,
     private val maxValue: Float,
-    private val accentColor: Int
+    private val accentColor: Int,
+    private val lightTheme: Boolean = false
 ) : View(context) {
 
     private var currentValue: Float? = null
@@ -48,18 +49,18 @@ class ArcGaugeView(
     }
 
     private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+        color = if (lightTheme) Color.parseColor("#0F172A") else Color.WHITE
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
     }
 
     private val unitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#94A3B8")
+        color = if (lightTheme) Color.parseColor("#475569") else Color.parseColor("#94A3B8")
         textAlign = Paint.Align.CENTER
     }
 
     private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#E2E8F0")
+        color = if (lightTheme) Color.parseColor("#1E293B") else Color.parseColor("#E2E8F0")
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
     }

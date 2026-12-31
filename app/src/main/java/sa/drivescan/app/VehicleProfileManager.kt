@@ -57,8 +57,12 @@ object DriveScanPrefs {
     private const val KEY_LAST_ADAPTER = "last_adapter"
     private const val KEY_VEHICLE_PROFILES = "vehicle_profiles"
     private const val KEY_ACTIVE_VEHICLE = "active_vehicle"
+    private const val KEY_LIGHT_THEME = "light_theme"
 
     private fun p(context: Context) = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+
+    fun isLightTheme(context: Context) = p(context).getBoolean(KEY_LIGHT_THEME, false)
+    fun setLightTheme(context: Context, light: Boolean) = p(context).edit().putBoolean(KEY_LIGHT_THEME, light).apply()
 
     fun isWelcomeSeen(context: Context) = p(context).getBoolean(KEY_WELCOME_SEEN, false)
     fun setWelcomeSeen(context: Context, seen: Boolean) = p(context).edit().putBoolean(KEY_WELCOME_SEEN, seen).apply()
